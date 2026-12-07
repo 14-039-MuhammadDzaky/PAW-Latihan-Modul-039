@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -19,8 +19,21 @@ DATA: list[dict] = [
     {"kode": "IF25-21099", "nama": "Kerja Praktik", "sks": 2},
 ]
 
+
+class MatkulIn(BaseModel):
+    kode: str = Field(..., min_length=3, max_length=20)
+    nama: str = Field(..., min_length=3, max_length=100)
+    sks: int = Field(..., ge=1, le=6)
+
+
+class MatkulOut(BaseModel):
+    kode: str
+    nama: str
+    sks: int
+
+
 @app.get("/matkul")
-def daftar_matkul(sks: int | None = None, batas: int = 14): 
+def daftar_matkul(sks: int | None = None, batas: int = 14):
     hasil = DATA
     if sks is not None:
         hasil = [m for m in hasil if m["sks"] == sks]
@@ -39,7 +52,39 @@ def detail_matkul(kode: str):
 def halo(nama: str):
     return {"pesan": f"Halo, {nama}!"}
 
-# TODO 2: GET /matkul/{kode}, 404 bila tidak ada
-# TODO 3: model MatkulIn dan POST /matkul (201, 409 bila kode sudah ada)
-# TODO 4: PUT /matkul/{kode} dan DELETE /matkul/{kode} (204)
-# TODO tingkat 3: CORSMiddleware untuk http://localhost:3000
+
+@app.post("/matkul", response_model=MatkulOut, status_code=status.HTTP_201_CREATED)
+def tambah_matkul(payload: MatkulIn):
+    kode_bersih = payload.kode.strip()
+    for m in DATA:
+        if m["kode"].lower() == kode_bersih.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Mata kuliah dengan kode '{kode_bersih}' sudah ada",
+            )
+
+    item_baru = {
+        "kode": kode_bersih,
+        "nama": payload.nama.strip(),
+        "sks": payload.sks,
+    }
+    DATA.append(item_baru)
+    return item_baru
+
+
+@app.put("/matkul/{kode}", response_model=MatkulOut)
+def ubah_matkul(kode: str, payload: MatkulIn):
+    for idx, m in enumerate(DATA):
+        if m["kode"].lower() == kode.lower():
+            item_baru = {
+                "kode": m["kode"],
+                "nama": payload.nama.strip(),
+                "sks": payload.sks,
+            }
+            DATA[idx] = item_baru
+            return item_baru
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Mata kuliah '{kode}' tidak ditemukan",
+    )
